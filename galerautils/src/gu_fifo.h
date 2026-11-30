@@ -54,6 +54,11 @@ extern long  gu_fifo_length    (gu_fifo_t* q);
 #ifdef PXC
 /*! Returns the maximum number of items allowed in the queue (unprotected) */
 extern long  gu_fifo_max_length(gu_fifo_t* q);
+/*! Keep counting the head item in the statistics after it is
+ *  popped. Call between gu_fifo_get_head() and gu_fifo_pop_head(). */
+extern void  gu_fifo_hold_head (gu_fifo_t* q);
+/*! Stop counting an item taken with gu_fifo_hold_head(). */
+extern void  gu_fifo_held_release (gu_fifo_t* q);
 #endif /* PXC */
 /*! Return how many items were in the queue on average per push_tail() */
 extern void  gu_fifo_stats_get (gu_fifo_t* q, int* q_len, int* q_len_max,

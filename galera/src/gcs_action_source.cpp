@@ -46,6 +46,30 @@ private:
     gcache::GCache&    gcache_;
 };
 
+#ifdef PXC
+// Calls recv_writeset_release() on every return from process(),
+// including exceptions.
+class ReceiveWritesetReleaseGuard
+{
+public:
+    ReceiveWritesetReleaseGuard(galera::GCS_IMPL& gcs, bool armed)
+        : gcs_(gcs), armed_(armed)
+    { }
+
+    ~ReceiveWritesetReleaseGuard()
+    {
+        if (armed_) gcs_.recv_writeset_release();
+    }
+
+private:
+    ReceiveWritesetReleaseGuard(const ReceiveWritesetReleaseGuard&);
+    ReceiveWritesetReleaseGuard& operator=(const ReceiveWritesetReleaseGuard&);
+
+    galera::GCS_IMPL& gcs_;
+    bool              armed_;
+};
+#endif /* PXC */
+
 void
 galera::GcsActionSource::process_writeset(void* const              recv_ctx,
                                           const struct gcs_action& act,
@@ -160,6 +184,13 @@ ssize_t galera::GcsActionSource::process(void* recv_ctx, bool& exit_loop)
     struct gcs_action act;
 
     ssize_t rc(gcs_.recv(act));
+
+#ifdef PXC
+    /* Release the write set back to GCS once it has been processed.
+     * Used to keep a write set count. */
+    ReceiveWritesetReleaseGuard const writeset_release_guard(
+        gcs_, rc > 0 && GCS_ACT_WRITESET == act.type);
+#endif /* PXC */
 
     /* Potentially we want to do corrupt() check inside commit_monitor_ as well
      * but by the time inconsistency is detected an arbitrary number of

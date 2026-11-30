@@ -529,6 +529,10 @@ void *gcs_test_recv (void *arg)
         case GCS_ACT_WRITESET:
             test_after_recv (thread);
             //puts (thread->log_msg); fflush (stdout);
+#ifdef PXC
+            /* PXC-4752: release the write set */
+            gcs_recv_writeset_release (gcs);
+#endif /* PXC */
             break;
         case GCS_ACT_COMMIT_CUT:
             group_seqno = *(const gcs_seqno_t*)thread->act.buf;

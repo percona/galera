@@ -48,6 +48,12 @@ struct gu_fifo
     uint  used;
     uint  used_max;
     uint  used_min;
+#ifdef PXC
+    /* Items taken off the queue with gu_fifo_hold_head() and still being
+     * applied, until gu_fifo_held_release(). They are counted in the
+     * statistics (gu_fifo_stats_get()), but not in gu_fifo_length(). */
+    uint  applying;
+#endif /* PXC */
     int   get_err;
     bool  closed;
 #ifndef NDEBUG
@@ -339,6 +345,18 @@ void* gu_fifo_get_head (gu_fifo_t* q, int* err)
     }
 }
 
+/*! Length for the statistics: the items in the queue plus the items
+ *  being applied.
+ *  Must be called with the FIFO locked. */
+static inline uint fifo_stats_length (const gu_fifo_t* q)
+{
+#ifdef PXC
+    return q->used + q->applying;
+#else
+    return q->used;
+#endif /* PXC */
+}
+
 /*! Unprotected helper for gu_fifo_pop_head() and gu_fifo_clear() */
 static inline
 void fifo_advance_head (gu_fifo_t* q)
@@ -361,8 +379,8 @@ void fifo_advance_head (gu_fifo_t* q)
 
     q->head = FIFO_INC(q, q->head);
     q->used--;
-    if (gu_unlikely(q->used < q->used_min)) {
-        q->used_min = q->used;
+    if (gu_unlikely(fifo_stats_length(q) < q->used_min)) {
+        q->used_min = fifo_stats_length(q);
     }
 }
 
@@ -421,10 +439,10 @@ void* gu_fifo_get_tail (gu_fifo_t* q)
 void gu_fifo_push_tail (gu_fifo_t* q)
 {
     q->tail = FIFO_INC(q, q->tail);
-    q->q_len += q->used;
+    q->q_len += fifo_stats_length(q);
     q->used++;
-    if (gu_unlikely(q->used > q->used_max)) {
-        q->used_max = q->used;
+    if (gu_unlikely(fifo_stats_length(q) > q->used_max)) {
+        q->used_max = fifo_stats_length(q);
     }
     q->q_len_samples++;
 
@@ -449,6 +467,28 @@ long gu_fifo_max_length (gu_fifo_t* q)
     */
     return q->length-1;
 }
+
+void gu_fifo_hold_head (gu_fifo_t* q)
+{
+    assert (q->locked);
+    assert (q->used > 0);
+    q->applying++;
+}
+
+void gu_fifo_held_release (gu_fifo_t* q)
+{
+    fifo_lock (q);
+
+    assert (q->applying > 0);
+    if (gu_likely(q->applying > 0)) {
+        q->applying--;
+        if (gu_unlikely(fifo_stats_length(q) < q->used_min)) {
+            q->used_min = fifo_stats_length(q);
+        }
+    }
+
+    fifo_unlock (q);
+}
 #endif /* PXC */
 
 /*! returns how many items were in the queue per push_tail() */
@@ -457,7 +497,7 @@ void gu_fifo_stats_get (gu_fifo_t* q, int* q_len, int* q_len_max,
 {
     fifo_lock (q);
 
-    *q_len = q->used;
+    *q_len = fifo_stats_length(q);
     *q_len_max = q->used_max;
     *q_len_min = q->used_min;
 
@@ -486,8 +526,8 @@ void gu_fifo_stats_flush(gu_fifo_t* q)
 {
     fifo_lock (q);
 
-    q->used_max = q->used;
-    q->used_min = q->used;
+    q->used_max = fifo_stats_length(q);
+    q->used_min = fifo_stats_length(q);
     q->q_len = 0;
     q->q_len_samples = 0;
 

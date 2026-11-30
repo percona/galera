@@ -68,6 +68,12 @@ again:
         gu_throw_error(-ret) << "Receiving from group failed";
     }
     
+#ifdef PXC
+    /* garbd does not apply write sets, so release them at once. */
+    if (ret > 0 && GCS_ACT_WRITESET == act.type)
+        gcs_recv_writeset_release(gcs_);
+#endif /* PXC */
+
     return ret;
 }
 
