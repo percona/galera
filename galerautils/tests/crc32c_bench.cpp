@@ -93,7 +93,12 @@ run_bench_with_impl(gu_crc32c_func_t impl,
               << std::fixed << duration << '\t' << result << '\n';
 }
 
+#if defined(GU_CRC32C_ARM64)
+/* Read only in the GU_CRC32C_ARM64 block of one_length(); on other
+ * arches the variable would be set but never read, which new clang
+ * rejects under -Werror (-Wunused-but-set-global). */
 static gu_crc32c_func_t configured_impl;
+#endif /* GU_CRC32C_ARM64 */
 
 static void
 one_length(size_t const len, size_t const reps)
@@ -120,7 +125,9 @@ int main()
 {
     gu_crc32c_configure(); // compute SW lookup tables
 
+#if defined(GU_CRC32C_ARM64)
     configured_impl = gu_crc32c_func;
+#endif /* GU_CRC32C_ARM64 */
 
     one_length(11,  1<<22 /* 4M   */);
     one_length(31,  1<<21 /* 2M   */);
